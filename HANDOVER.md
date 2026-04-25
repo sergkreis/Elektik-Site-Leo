@@ -20,6 +20,19 @@ GitHub:
 https://github.com/sergkreis/Elektik-Site-Leo.git
 ```
 
+Current live URL:
+
+```text
+http://217.154.156.249/
+```
+
+VPS:
+
+```text
+217.154.156.249
+Ubuntu 24.04.4 LTS
+```
+
 ## Structure
 
 ```text
@@ -85,6 +98,27 @@ Production scripts expect:
 /opt/elteli/backend
 /opt/elteli/backend/.env
 systemd service: elteli-backend
+```
+
+Server source checkout:
+
+```text
+/srv/Elektrik-Website
+```
+
+nginx config:
+
+```text
+/etc/nginx/sites-available/elteli
+```
+
+Last deployment:
+
+```text
+2026-04-25
+Git commit: 610ed3c Initial ELTELI website
+Deployed to VPS 217.154.156.249 from GitHub main.
+Health check passed: /api/health returned {"status":"ok","email_enabled":false,"telegram_enabled":false,"file_log_enabled":true}
 ```
 
 ## Local Checks
