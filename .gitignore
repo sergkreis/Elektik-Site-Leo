@@ -1,0 +1,35 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.Python
+.venv/
+venv/
+env/
+
+# Local secrets and runtime data
+.env
+backend/.env
+backend/submissions.log
+backend/submissions/
+submissions.log
+submissions/
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
+
+# Logs and temporary files
+*.log
+*.tmp
+*.bak
+
+# Build/cache folders, if tooling is added later
+node_modules/
+dist/
+build/
+.next/
+.cache/

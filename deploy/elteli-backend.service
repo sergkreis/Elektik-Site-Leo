@@ -1,0 +1,70 @@
+; systemd unit for the ELTELI FastAPI backend.
+;
+; Install:
+;   sudo cp deploy/elteli-backend.service /etc/systemd/system/
+;   sudo systemctl daemon-reload
+;   sudo systemctl enable --now elteli-backend
+;
+; Logs:
+;   journalctl -u elteli-backend -f
+;
+; This unit expects:
+;   - код бэкенда в /opt/elteli/backend
+;   - venv в /opt/elteli/backend/.venv
+;   - .env в /opt/elteli/backend/.env (chmod 600, owner elteli:elteli)
+;   - пользователь "elteli" создан (useradd --system --home /opt/elteli --shell /usr/sbin/nologin elteli)
+
+[Unit]
+Description=ELTELI FastAPI backend (uvicorn)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=elteli
+Group=elteli
+WorkingDirectory=/opt/elteli/backend
+EnvironmentFile=/opt/elteli/backend/.env
+
+# На Pi Zero 2W одного воркера достаточно — меньше RAM + наш in-memory
+# rate limiter корректно работает только в одном процессе.
+ExecStart=/opt/elteli/backend/.venv/bin/uvicorn main:app \
+    --host 127.0.0.1 \
+    --port 8000 \
+    --workers 1 \
+    --proxy-headers \
+    --forwarded-allow-ips=127.0.0.1 \
+    --log-level info \
+    --no-access-log
+
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=15
+
+# ---- Hardening --------------------------------------------------------------
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/elteli/backend
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+# Разрешаем только нужные системные вызовы — стандартный набор для web-сервисов.
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+
+# ---- Resource limits (Pi Zero 2W имеет ~512 MB RAM) -------------------------
+MemoryMax=200M
+MemoryHigh=150M
+TasksMax=64
+LimitNOFILE=4096
+
+[Install]
+WantedBy=multi-user.target
