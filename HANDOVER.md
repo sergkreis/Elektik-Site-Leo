@@ -1,18 +1,24 @@
-# ELTELI / Elektrik Website Handover
+# ELTELI / Elektrik Website - Handover
 
-Last updated: 2026-04-25
+Последнее обновление: 2026-05-01
 
-## Project
+## Быстрый контекст
 
-Static bilingual website for ELTELI, an electrician business in Magdeburg, plus a small FastAPI backend for the contact form.
+ELTELI - двуязычный статический сайт электрика в Magdeburg плюс небольшой FastAPI backend для контактной формы.
 
-Local path:
+Глобальный индекс проектов:
+
+```text
+C:\Users\Sergej\Documents\Codex\PROJECTS.md
+```
+
+## Пути и репозиторий
+
+Локальный путь:
 
 ```text
 C:\Users\Sergej\Documents\Claude\Projects\Elektrik-Website
 ```
-
-Important note: this folder is not currently a git repository. Work directly in the local files unless a repo is created later.
 
 GitHub:
 
@@ -20,37 +26,58 @@ GitHub:
 https://github.com/sergkreis/Elektik-Site-Leo.git
 ```
 
-Current live URL:
+Ветка:
+
+```text
+main
+```
+
+Живой сайт:
 
 ```text
 http://217.154.156.249/
 ```
 
-VPS:
+## Технологии
+
+Frontend:
 
 ```text
-217.154.156.249
-Ubuntu 24.04.4 LTS
+Plain HTML/CSS/JS
+Без npm/build step
 ```
 
-## Structure
+Backend:
+
+```text
+FastAPI
+uvicorn
+python-multipart
+pydantic / pydantic-settings
+httpx
+standard-library smtplib для email
+Telegram Bot API notification support
+JSONL submission logging
+```
+
+## Структура
 
 ```text
 frontend/
-  index.html              German homepage
-  impressum.html          German legal notice
-  datenschutz.html        German privacy policy
-  en/index.html           English homepage
-  en/imprint.html         English legal notice
-  en/privacy.html         English privacy policy
-  assets/css/styles.css   site styles
-  assets/js/main.js       navigation, reveal effects, contact form submit
+  index.html              немецкая главная
+  impressum.html          немецкий Impressum
+  datenschutz.html        немецкая privacy policy
+  en/index.html           английская главная
+  en/imprint.html         английский legal notice
+  en/privacy.html         английская privacy policy
+  assets/css/styles.css   стили
+  assets/js/main.js       навигация, reveal effects, contact form submit
   assets/img/             logo, favicon, gallery images
 
 backend/
   main.py                 FastAPI app, /api/health and /api/contact
-  config.py               pydantic-settings config from .env
-  submission_logger.py    always-on JSONL submission log and attachment storage
+  config.py               pydantic-settings config из .env
+  submission_logger.py    JSONL submission log и attachment storage
   email_sender.py         optional SMTP delivery
   telegram_sender.py      optional Telegram Bot API delivery
   rate_limit.py           in-memory per-IP rate limiter
@@ -61,58 +88,35 @@ deploy/
   setup.sh                first-time Raspberry Pi setup
   deploy.sh               regular deploy/update script
   nginx.conf              nginx static site + /api proxy
-  elteli-backend.service  systemd unit for uvicorn
+  elteli-backend.service  systemd unit для uvicorn
 
 preview/
   rendered screenshots
 ```
 
-## Runtime And Deployment
+## Деплой
 
-Frontend has no npm or build step. It is plain HTML/CSS/JS.
-
-Backend stack:
-
-```text
-FastAPI
-uvicorn
-python-multipart
-pydantic / pydantic-settings
-httpx
-standard-library smtplib for email
-```
-
-Target deployment:
+Target:
 
 ```text
 Raspberry Pi Zero 2W
 Ubuntu 24.04
-nginx serves /var/www/elteli
-uvicorn/FastAPI runs from /opt/elteli/backend on 127.0.0.1:8000
+VPS/IP: 217.154.156.249
 ```
 
-Production scripts expect:
+Production paths:
 
 ```text
-/var/www/elteli
-/opt/elteli/backend
-/opt/elteli/backend/.env
+Server source checkout: /srv/Elektrik-Website
+Web root: /var/www/elteli
+Backend: /opt/elteli/backend
+Backend .env: /opt/elteli/backend/.env
 systemd service: elteli-backend
+nginx config: /etc/nginx/sites-available/elteli
+FastAPI listens on 127.0.0.1:8000
 ```
 
-Server source checkout:
-
-```text
-/srv/Elektrik-Website
-```
-
-nginx config:
-
-```text
-/etc/nginx/sites-available/elteli
-```
-
-Last deployment:
+Последний известный деплой:
 
 ```text
 2026-04-25
@@ -121,103 +125,27 @@ Deployed to VPS 217.154.156.249 from GitHub main.
 Health check passed: /api/health returned {"status":"ok","email_enabled":false,"telegram_enabled":false,"file_log_enabled":true}
 ```
 
-## Local Checks
+## Проверка
 
-Python syntax was checked with:
+Локально frontend:
+
+```powershell
+cd C:\Users\Sergej\Documents\Claude\Projects\Elektrik-Website\frontend
+python -m http.server 5500
+```
+
+Python syntax check:
 
 ```powershell
 python -m compileall backend
 ```
 
-Result: passed.
+На прошлой проверке syntax check прошел.
 
-Full local backend import was not checked successfully because the current Windows Python environment did not have FastAPI installed:
+Полный backend import на Windows не был проверен, потому что в текущем Python environment не был установлен FastAPI:
 
 ```text
 ModuleNotFoundError: No module named 'fastapi'
-```
-
-## Known Review Findings To Fix
-
-1. English form submissions are logged/sent as German.
-
-Location:
-
-```text
-frontend/assets/js/main.js
-backend/main.py
-```
-
-Cause: frontend sends `lang` in `FormData`, but backend reads only the `X-Lang` header.
-
-Likely fix: send the header in fetch:
-
-```js
-fetch('/api/contact', {
-  method: 'POST',
-  body: fd,
-  headers: { 'X-Lang': lang }
-});
-```
-
-or accept `lang` as a FastAPI form field.
-
-2. Rate limit can be bypassed by spoofing `X-Forwarded-For`.
-
-Locations:
-
-```text
-backend/main.py
-deploy/nginx.conf
-```
-
-Cause: nginx uses `$proxy_add_x_forwarded_for`, and backend trusts the first address in the chain.
-
-Likely fix: prefer `X-Real-IP` from nginx, set `X-Forwarded-For $remote_addr`, or otherwise only trust proxy headers from known proxy hops.
-
-3. Telegram notification with images can fail for long messages.
-
-Locations:
-
-```text
-backend/main.py
-backend/telegram_sender.py
-```
-
-Cause: media group caption limit is 1024 chars, but full contact text is used as the first image caption.
-
-Likely fix: send the text as a separate `sendMessage` and then send images without caption, or truncate the media caption safely.
-
-4. Upload validation trusts client-provided MIME type.
-
-Location:
-
-```text
-backend/main.py
-```
-
-Cause: `UploadFile.content_type` is supplied by the client.
-
-Likely fix: validate magic bytes or use Pillow to verify image files before saving/forwarding.
-
-5. Privacy page mentions Google Maps, but no map embed was found.
-
-Locations:
-
-```text
-frontend/datenschutz.html
-frontend/en/privacy.html
-```
-
-Likely fix: remove/update the Google Maps section if there is no map, or add a consent-aware map embed if the map is intended.
-
-## Useful Commands
-
-Serve frontend locally:
-
-```powershell
-cd C:\Users\Sergej\Documents\Claude\Projects\Elektrik-Website\frontend
-python -m http.server 5500
 ```
 
 Backend setup on Linux/Pi:
@@ -231,29 +159,124 @@ cp .env.example .env
 uvicorn main:app --reload --port 8000
 ```
 
-Production setup:
-
-```bash
-sudo bash deploy/setup.sh
-sudo bash deploy/deploy.sh
-```
-
 Health check:
 
 ```bash
 curl http://127.0.0.1/api/health
 ```
 
-## Current Project Index Entry
+## Deploy command
 
-Project index file:
+Production setup/update:
 
-```text
-C:\Users\Sergej\Documents\Codex\PROJECTS.md
+```bash
+sudo bash deploy/setup.sh
+sudo bash deploy/deploy.sh
 ```
 
-Future chat starter:
+Обычный production workflow:
+
+```text
+edit locally -> test -> commit -> push -> SSH to VPS -> cd /srv/Elektrik-Website -> git pull -> sudo bash deploy/deploy.sh
+```
+
+Не деплоить без явного разрешения.
+
+## Открытые review findings
+
+1. English form submissions are logged/sent as German.
+
+Files:
+
+```text
+frontend/assets/js/main.js
+backend/main.py
+```
+
+Причина: frontend отправляет `lang` в `FormData`, backend читает только `X-Lang` header.
+
+Варианты фикса:
+
+```js
+fetch('/api/contact', {
+  method: 'POST',
+  body: fd,
+  headers: { 'X-Lang': lang }
+});
+```
+
+или принимать `lang` как FastAPI form field.
+
+2. Rate limit can be bypassed by spoofing `X-Forwarded-For`.
+
+Files:
+
+```text
+backend/main.py
+deploy/nginx.conf
+```
+
+Причина: nginx использует `$proxy_add_x_forwarded_for`, backend доверяет первому адресу в chain.
+
+Вероятный фикс: предпочитать `X-Real-IP` от nginx, ставить `X-Forwarded-For $remote_addr`, либо доверять proxy headers только от известных proxy hops.
+
+3. Telegram notification with images can fail for long messages.
+
+Files:
+
+```text
+backend/main.py
+backend/telegram_sender.py
+```
+
+Причина: у media group caption лимит 1024 символа, а полный contact text используется как caption первой картинки.
+
+Вероятный фикс: отправлять текст отдельным `sendMessage`, затем картинки без caption, либо безопасно обрезать caption.
+
+4. Upload validation trusts client-provided MIME type.
+
+File:
+
+```text
+backend/main.py
+```
+
+Причина: `UploadFile.content_type` задается клиентом.
+
+Вероятный фикс: проверять magic bytes или использовать Pillow для валидации изображений перед сохранением/пересылкой.
+
+5. Privacy page mentions Google Maps, but no map embed was found.
+
+Files:
+
+```text
+frontend/datenschutz.html
+frontend/en/privacy.html
+```
+
+Вероятный фикс: удалить/обновить Google Maps section, если карты нет, либо добавить consent-aware map embed.
+
+## Следующий шаг
+
+```text
+Исправить review findings.
+Проверить /api/contact на DE и EN.
+Проверить upload validation и rate limit.
+После локальной проверки сделать commit/push и деплоить только после подтверждения.
+```
+
+## Запрещено
+
+```text
+Не коммитить .env, submissions.log, attachment storage или секреты SMTP/Telegram.
+Не деплоить без явного разрешения.
+Не обходить GitHub: GitHub main - источник правды.
+Не добавлять сторонние tracking/embed элементы без проверки privacy text.
+```
+
+## Как продолжать в новом чате
 
 ```text
 Open C:\Users\Sergej\Documents\Codex\PROJECTS.md and continue ELTELI / Elektrik Website.
+Then open this HANDOVER.md before making changes.
 ```
