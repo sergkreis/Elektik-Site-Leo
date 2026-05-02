@@ -116,15 +116,39 @@ def _validate(
 
 
 def _client_ip(request: Request) -> str:
-    # When behind nginx, use X-Forwarded-For / X-Real-IP.
-    fwd = request.headers.get("x-forwarded-for") or ""
-    if fwd:
-        # First IP in the chain is the client.
-        return fwd.split(",")[0].strip()
+    # nginx overwrites these headers. Prefer the single-hop value it sets.
     real = request.headers.get("x-real-ip")
     if real:
         return real.strip()
+    fwd = request.headers.get("x-forwarded-for") or ""
+    if fwd:
+        return fwd.split(",")[-1].strip()
     return request.client.host if request.client else "unknown"
+
+
+def _normalize_lang(value: str) -> str:
+    return "en" if value.lower().startswith("en") else "de"
+
+
+def _detect_image_mime(content: bytes) -> str | None:
+    """Detect supported image formats from file signatures."""
+    if content.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if content.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if content.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif"
+    if len(content) >= 12 and content[:4] == b"RIFF" and content[8:12] == b"WEBP":
+        return "image/webp"
+    if len(content) >= 12 and content[4:8] == b"ftyp":
+        brands = {content[i : i + 4] for i in range(8, min(len(content), 64), 4)}
+        heic_brands = {b"heic", b"heix", b"hevc", b"hevx"}
+        heif_brands = heic_brands | {b"mif1", b"msf1"}
+        if brands & heic_brands:
+            return "image/heic"
+        if brands & heif_brands:
+            return "image/heif"
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -252,10 +276,11 @@ async def contact(
     phone: Annotated[str, Form(max_length=50)] = "",
     # Honeypot — must stay empty.
     website: Annotated[str, Form(max_length=500)] = "",
+    lang_form: Annotated[str, Form(alias="lang", max_length=5)] = "de",
     images: list[UploadFile] = File(default_factory=list),
 ) -> JSONResponse:
     client_ip = _client_ip(request)
-    lang = request.headers.get("x-lang", "de")[:5]
+    lang = _normalize_lang((request.headers.get("x-lang") or lang_form or "de")[:5])
 
     # ---- Honeypot --------------------------------------------------------
     if website.strip():
@@ -292,8 +317,8 @@ async def contact(
         for idx, up in enumerate(images):
             if not up or not up.filename:
                 continue
-            mime = (up.content_type or "application/octet-stream").lower()
-            if mime not in ALLOWED_IMAGE_MIMES:
+            declared_mime = (up.content_type or "application/octet-stream").lower()
+            if declared_mime not in ALLOWED_IMAGE_MIMES:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail=f"Dateityp von „{up.filename}“ wird nicht unterstützt.",
@@ -310,9 +335,15 @@ async def contact(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail="Die Gesamtgröße der Anhänge ist zu hoch.",
                 )
+            detected_mime = _detect_image_mime(content)
+            if detected_mime is None:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"„{up.filename}“ ist kein unterstütztes Bild.",
+                )
             # Normalize filename to avoid weird chars / dir traversal in logs.
             safe_name = re.sub(r"[^\w.\- ]", "_", up.filename)[:80] or f"image_{idx}"
-            attachments.append((safe_name, content, mime))
+            attachments.append((safe_name, content, detected_mime))
 
     # ---- Dispatch --------------------------------------------------------
     # Always-on fallback: write the submission to disk so nothing is lost,

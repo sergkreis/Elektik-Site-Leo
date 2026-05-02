@@ -173,7 +173,11 @@
     submitBtn.textContent = t.sending;
 
     try {
-      const res = await fetch('/api/contact', { method: 'POST', body: fd });
+      const res = await fetch('/api/contact', {
+        method: 'POST',
+        body: fd,
+        headers: { 'X-Lang': lang },
+      });
 
       if (res.status === 429) {
         showStatus(t.rateLimit, true);
