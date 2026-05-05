@@ -1,6 +1,6 @@
 # ELTELI / Elektrik Website - Handover
 
-Последнее обновление: 2026-05-01
+Последнее обновление: 2026-05-02
 
 ## Быстрый контекст
 
@@ -17,7 +17,7 @@ C:\Users\Sergej\Documents\Codex\PROJECTS.md
 Локальный путь:
 
 ```text
-C:\Users\Sergej\Documents\Claude\Projects\Elektrik-Website
+C:\Users\Sergej\Projects\sites\elteli
 ```
 
 GitHub:
@@ -119,10 +119,77 @@ FastAPI listens on 127.0.0.1:8000
 Последний известный деплой:
 
 ```text
-2026-04-25
-Git commit: 610ed3c Initial ELTELI website
+2026-05-02
+Git commit: 92681a8 Fix critical contact form security issues
 Deployed to VPS 217.154.156.249 from GitHub main.
 Health check passed: /api/health returned {"status":"ok","email_enabled":false,"telegram_enabled":false,"file_log_enabled":true}
+```
+
+Что было задеплоено 2026-05-02:
+
+```text
+1. frontend/assets/js/main.js
+   EN contact form now sends X-Lang header.
+
+2. backend/main.py
+   Backend accepts/normalizes lang from X-Lang or form field.
+   Backend prefers X-Real-IP from nginx for client IP/rate limit.
+   Upload validation now checks image magic bytes instead of trusting client MIME only.
+
+3. deploy/nginx.conf
+   X-Forwarded-For changed to $remote_addr.
+```
+
+Важно: `deploy/deploy.sh` синхронизирует frontend/backend, но НЕ копирует
+`deploy/nginx.conf` в `/etc/nginx/sites-available/elteli`. Если меняется nginx
+config, после `git pull` и `deploy.sh` нужно отдельно выполнить:
+
+```bash
+cd /srv/Elektrik-Website
+cp deploy/nginx.conf /etc/nginx/sites-available/elteli
+nginx -t
+systemctl reload nginx
+```
+
+На деплое 2026-05-02 это было сделано вручную. Проверено, что production nginx
+содержит:
+
+```nginx
+proxy_set_header X-Forwarded-For   $remote_addr;
+```
+
+## SSH доступ к ВМ для Codex
+
+На ВМ добавлен публичный ключ локальной Codex-машины в `/root/.ssh/authorized_keys`:
+
+```text
+ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILP6GvbOHXF5ql263+j/dPsf5TXffL+igwsFPw4c1jbX sergej@Mega-PC
+```
+
+Codex может заходить так:
+
+```powershell
+ssh -i $env:USERPROFILE\.ssh\id_ed25519 root@217.154.156.249
+```
+
+Важные детали:
+
+```text
+Root SSH работает с 2026-05-02.
+Пароль не нужен, используется ключ C:\Users\Sergej\.ssh\id_ed25519.
+Приватный ключ не выводить и не коммитить.
+Перед деплоем проверять git status на сервере.
+Если есть незнакомые изменения на ВМ, не затирать их без подтверждения.
+```
+
+Полезные read-only команды после входа:
+
+```bash
+cd /srv/Elektrik-Website
+git status --short --branch
+git log --oneline -1
+systemctl is-active nginx elteli-backend
+curl -fsS http://127.0.0.1/api/health
 ```
 
 ## Проверка
@@ -177,50 +244,47 @@ sudo bash deploy/deploy.sh
 Обычный production workflow:
 
 ```text
-edit locally -> test -> commit -> push -> SSH to VPS -> cd /srv/Elektrik-Website -> git pull -> sudo bash deploy/deploy.sh
+edit locally -> test -> commit -> push -> SSH to VPS as root -> cd /srv/Elektrik-Website -> git pull --ff-only origin main -> bash deploy/deploy.sh
 ```
 
 Не деплоить без явного разрешения.
 
 ## Открытые review findings
 
-1. English form submissions are logged/sent as German.
+### Исправлено 2026-05-02
 
-Files:
+1. English form submissions were logged/sent as German.
 
 ```text
 frontend/assets/js/main.js
 backend/main.py
 ```
 
-Причина: frontend отправляет `lang` в `FormData`, backend читает только `X-Lang` header.
+Статус: исправлено в commit `92681a8`. Frontend отправляет `X-Lang`, backend
+также принимает `lang` form field и нормализует язык к `de`/`en`.
 
-Варианты фикса:
-
-```js
-fetch('/api/contact', {
-  method: 'POST',
-  body: fd,
-  headers: { 'X-Lang': lang }
-});
-```
-
-или принимать `lang` как FastAPI form field.
-
-2. Rate limit can be bypassed by spoofing `X-Forwarded-For`.
-
-Files:
+2. Rate limit could be bypassed by spoofing `X-Forwarded-For`.
 
 ```text
 backend/main.py
 deploy/nginx.conf
 ```
 
-Причина: nginx использует `$proxy_add_x_forwarded_for`, backend доверяет первому адресу в chain.
+Статус: исправлено в commit `92681a8` и применено в production nginx вручную.
+Backend предпочитает `X-Real-IP`, nginx ставит `X-Forwarded-For $remote_addr`.
 
-Вероятный фикс: предпочитать `X-Real-IP` от nginx, ставить `X-Forwarded-For $remote_addr`, либо доверять proxy headers только от известных proxy hops.
+3. Upload validation trusted client-provided MIME type.
 
-3. Telegram notification with images can fail for long messages.
+```text
+backend/main.py
+```
+
+Статус: исправлено в commit `92681a8`. Проверяются magic bytes для JPEG, PNG,
+GIF, WebP, HEIC/HEIF.
+
+### Еще открыто
+
+1. Telegram notification with images can fail for long messages.
 
 Files:
 
@@ -233,19 +297,7 @@ backend/telegram_sender.py
 
 Вероятный фикс: отправлять текст отдельным `sendMessage`, затем картинки без caption, либо безопасно обрезать caption.
 
-4. Upload validation trusts client-provided MIME type.
-
-File:
-
-```text
-backend/main.py
-```
-
-Причина: `UploadFile.content_type` задается клиентом.
-
-Вероятный фикс: проверять magic bytes или использовать Pillow для валидации изображений перед сохранением/пересылкой.
-
-5. Privacy page mentions Google Maps, but no map embed was found.
+2. Privacy page mentions Google Maps, but no map embed was found.
 
 Files:
 
@@ -256,12 +308,69 @@ frontend/en/privacy.html
 
 Вероятный фикс: удалить/обновить Google Maps section, если карты нет, либо добавить consent-aware map embed.
 
+3. HTML responses miss configured security headers.
+
+File:
+
+```text
+deploy/nginx.conf
+```
+
+Причина: nested `.html` location содержит собственные `add_header`, поэтому HTML
+не наследует server-level CSP/Referrer-Policy/Permissions-Policy.
+
+Вероятный фикс: продублировать нужные headers внутри `.html` location или
+перестроить nginx config так, чтобы headers применялись ко всем relevant
+locations.
+
+4. Client validation misses required contact channel.
+
+File:
+
+```text
+frontend/assets/js/main.js
+```
+
+Причина: backend требует email или phone, а frontend проверяет только name,
+message и privacy, поэтому пользователь видит generic server error.
+
+Вероятный фикс: добавить frontend validation и локализованные тексты ошибок для
+DE/EN.
+
+## Проверки 2026-05-02
+
+Локально перед commit `92681a8`:
+
+```text
+python -m compileall backend
+FastAPI TestClient:
+- EN submission stores "lang": "en"
+- spoofed X-Forwarded-For does not override X-Real-IP
+- fake PNG with image/png MIME is rejected
+- real PNG is accepted
+git diff --check
+```
+
+После production deploy:
+
+```text
+http://217.154.156.249/api/health OK
+Live /assets/js/main.js contains X-Lang
+nginx active
+elteli-backend active
+server git status clean on main...origin/main
+server commit 92681a8
+```
+
 ## Следующий шаг
 
 ```text
-Исправить review findings.
+Исправить оставшиеся review findings.
 Проверить /api/contact на DE и EN.
-Проверить upload validation и rate limit.
+Проверить Telegram long-message with images.
+Исправить privacy text / Google Maps mismatch.
+Исправить missing security headers on HTML responses.
+Добавить frontend validation: email или phone required.
 После локальной проверки сделать commit/push и деплоить только после подтверждения.
 ```
 
